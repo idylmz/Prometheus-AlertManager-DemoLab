@@ -1,0 +1,51 @@
+groups:
+- name: webapi-rules
+  rules:
+  # 1) Instance tamamen down ise
+  - alert: InstanceDown
+    expr: up{job="webapi"} == 0
+    for: 1m
+    labels:
+      severity: critical
+    annotations:
+      summary: "Instance {{ $labels.instance }} is DOWN"
+      description: "{{ $labels.instance }} is unreachable for at least 1 minute."
+
+  # 2) Düşük istek sayısı (son 2 dk artışı < 100)
+  - alert: LowRequestRate
+    expr: increase(http_request_count_total{job="webapi"}[2m]) < 100
+    for: 2m
+    labels:
+      severity: warning
+    annotations:
+      summary: "Low request rate on {{ $labels.instance }}"
+      description: "Instance {{ $labels.instance }} received fewer than 100 requests in the last 2 minutes."
+
+  # 3) Keskin düşüş: Son 2 dk, önceki 2 dk'nın %30'undan az ise
+  - alert: SharpDropInRequests
+    expr: |
+      (
+        sum by (instance) (
+          increase(http_request_count_total{job="webapi"}[2m])
+        )
+      )
+      <
+      0.3 *
+      (
+        sum by (instance) (
+          increase(http_request_count_total{job="webapi"}[2m] offset 2m)
+        )
+      )
+      and on(instance) up{job="webapi"} == 1
+    for: 2m
+    labels:
+      severity: warning
+    annotations:
+      summary: "Traffic drop on {{ $labels.instance }}"
+      description: "Current 2m increase is < 30% of the previous 2m window for {{ $labels.instance }}."
+
+  # (Opsiyonel) Oran bazlı tek satır alternatifi (referans olsun)
+  - record: job:http_req_increase_ratio_2m:by_instance
+    expr: (
+      sum by (instance) (increase(http_request_count_total{job="webapi"}[2m]))) / clamp_min(
+      sum by (instance) (increase(http_request_count_total{job="webapi"}[2m] offset 2m)), 1)
